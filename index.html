@@ -16729,7 +16729,7 @@ function evidenceBufferByteState(){
 // not, and that ordering does not change just because the pressure is now measured in bytes.
 function evidenceTrimSetupsToBudget(list,blockedIds){
   const blocked=blockedIds||{};
-  const out={kept:list,evicted:0,skipped:0,stillOver:false};
+  const out={kept:list,evicted:0,skipped:0,stillOver:false,protectedOverIds:[],protectedOverBytes:0};
   if(!Array.isArray(list)||!list.length) return out;
   const sorted=list.slice().sort(function(a,b){
     return (b&&b.qualificationTimestamp||0)-(a&&a.qualificationTimestamp||0);   // newest first
@@ -16752,7 +16752,8 @@ function evidenceTrimSetupsToBudget(list,blockedIds){
     const c=costOf(s);
     const fits=(c!=null)&&(keep.length<EVIDENCE_SETUPS_MAX)&&(used+c<=EVIDENCE_SETUPS_MAX_BYTES);
     if(fits){ keep.push(s); used+=c; continue; }
-    if(protectedRec){ keep.push(s); if(c!=null) used+=c; out.skipped++; out.stillOver=true; continue; }
+    if(protectedRec){ keep.push(s); if(c!=null){ used+=c; out.protectedOverBytes+=c; } out.skipped++; out.stillOver=true;
+      out.protectedOverIds.push(String(s.setupId)); continue; }
     out.evicted++;
   }
   out.kept=keep;
@@ -16763,7 +16764,7 @@ function evidenceTrimSetupsToBudget(list,blockedIds){
 // instruments, which is precisely how 2,361 zones sat 5.76 MB over budget with no pair in breach.
 function evidenceTrimZonesToBudget(zoneState,blockedZoneIds){
   const blocked=blockedZoneIds||{};
-  const out={kept:zoneState,evicted:0,skipped:0,stillOver:false};
+  const out={kept:zoneState,evicted:0,skipped:0,stillOver:false,protectedOverIds:[],protectedOverBytes:0};
   if(!zoneState||typeof zoneState!=='object') return out;
   const all=[];
   Object.keys(zoneState).forEach(function(pair){
@@ -16803,7 +16804,8 @@ function evidenceTrimZonesToBudget(zoneState,blockedZoneIds){
       survivors[e.pair][e.tf].validatedZones.push(e.z);
       perPair[e.pair]=n+1;
       if(c!=null) used+=c;
-      if(!fits){ out.skipped++; out.stillOver=true; }
+      if(!fits){ out.skipped++; out.stillOver=true; out.protectedOverIds.push(String(e.z.id));
+        if(c!=null) out.protectedOverBytes+=c; }
       continue;
     }
     out.evicted++;
@@ -19745,22 +19747,25 @@ function evidenceEvictBuffers(persistedTradeIds){
   // A setup/zone is PROTECTED FROM EVICTION when it belongs to an open position, or to a closed
   // trade whose evidence is not yet in tier (b). Eviction must never outrun capture.
   const blockedSetupIds={},blockedZoneIds={};
+  // WHY each record is protected -- reported, never used to decide eviction (the two maps above do that).
+  const openIds={},pendingIds={};
   open.forEach(function(p){
-    if(p&&p.setupId!=null) blockedSetupIds[String(p.setupId)]=true;
-    if(p&&p.zoneId!=null) blockedZoneIds[String(p.zoneId)]=true;
+    if(p&&p.setupId!=null){ blockedSetupIds[String(p.setupId)]=true; openIds['S:'+String(p.setupId)]=true; }
+    if(p&&p.zoneId!=null){ blockedZoneIds[String(p.zoneId)]=true; openIds['Z:'+String(p.zoneId)]=true; }
   });
   closed.forEach(function(p){
     if(!p||p.tradeId==null) return;
     if(persisted[String(p.tradeId)]) return;                 // evidence is safe -- eviction allowed
-    if(p.setupId!=null) blockedSetupIds[String(p.setupId)]=true;
-    if(p.zoneId!=null) blockedZoneIds[String(p.zoneId)]=true;
+    if(p.setupId!=null){ blockedSetupIds[String(p.setupId)]=true; pendingIds['S:'+String(p.setupId)]=true; }
+    if(p.zoneId!=null){ blockedZoneIds[String(p.zoneId)]=true; pendingIds['Z:'+String(p.zoneId)]=true; }
   });
   // v12.64.0: trims to the BYTE budget as well as the count cap, in one pass, and stops rather
   // than evicting a protected record when the two demands conflict.
-  let stillOverSetups=false,stillOverZones=false;
+  let stillOverSetups=false,stillOverZones=false,overKeys=[],overBytes=0;
   if(typeof alexGSetupState!=='undefined'&&Array.isArray(alexGSetupState)){
     const r=evidenceTrimSetupsToBudget(alexGSetupState,blockedSetupIds);
     evictedSetups=r.evicted; skipped+=r.skipped; stillOverSetups=r.stillOver;
+    (r.protectedOverIds||[]).forEach(function(id){ overKeys.push('S:'+id); }); overBytes+=(r.protectedOverBytes||0);
     if(r.evicted) alexGSetupState=r.kept;
   }
   // Trimmed GLOBALLY oldest-first, not per pair. A per-pair count cap cannot see a total spread
@@ -19769,17 +19774,35 @@ function evidenceEvictBuffers(persistedTradeIds){
   if(typeof alexGZoneState!=='undefined'&&alexGZoneState){
     const r=evidenceTrimZonesToBudget(alexGZoneState,blockedZoneIds);
     evictedZones=r.evicted; skipped+=r.skipped; stillOverZones=r.stillOver;
+    (r.protectedOverIds||[]).forEach(function(id){ overKeys.push('Z:'+id); }); overBytes+=(r.protectedOverBytes||0);
   }
   if(evictedSetups||evictedZones){
     try{ saveAlexGRest(); }catch(e){ evidenceRecordWriteFailure('eviction-persist',e); }
   }
-  // stillOver is NOT a failure to report quietly: it means the buffer is over budget and every
-  // remaining candidate is protected, so the only way to free space is to get the evidence safely
-  // into tier (b). The operator has to know that, because no amount of waiting will fix it.
+  // stillOver is NOT a failure to report quietly: the buffer is over budget by the protected records
+  // listed in overKeys, and nothing may be deleted to fix that. EVIDENCE BUFFER BANNER fix (2026-12-06):
+  //  - the message states the TRUE release condition. Protection ends when a closed trade's package is
+  //    COMMITTED TO TIER (b) or an open position closes. An export or download never releases it, and
+  //    the previous text ("export evidence to release it") sent the operator to a remedy that cannot work;
+  //  - it no longer claims "every remaining record is protected" after a pass that evicted the rest;
+  //  - it is tagged, so the next pass CLEARS it once the condition is gone (it used to persist until reload);
+  //  - it never overwrites another banner -- above all the CRITICAL "storage full" one, which it used to hide.
+  const BUFFER_KIND='BUFFER_PROTECTED_OVER_BUDGET';
+  const ours=!evidenceStorageBanner||evidenceStorageBanner.kind===BUFFER_KIND;
   if(stillOverSetups||stillOverZones){
-    try{ evidenceStorageBanner={severity:'warning',
-      message:'Buffer over its size budget and every remaining record is protected — export evidence to release it. See Diagnostics → Storage.'};
-      renderEvidenceExportBanner(); }catch(e){}
+    let nOpen=0,nPending=0;
+    overKeys.forEach(function(k){ if(openIds[k]) nOpen++; else if(pendingIds[k]) nPending++; });
+    if(ours){
+      try{ evidenceStorageBanner={severity:'warning',kind:BUFFER_KIND,
+        message:'Evidence buffer is '+storageFormatBytes(overBytes)+' over its size budget, held by '+overKeys.length+
+          ' protected record(s): '+nOpen+' belong to open position(s), '+nPending+' to closed trade(s) whose evidence '+
+          'package is not yet in the browser evidence store. Nothing was deleted. Exporting does not release these '+
+          'records: each is released once its trade\'s package is committed (automatically when a position closes). '+
+          'See Diagnostics → Storage.'};
+        renderEvidenceExportBanner(); }catch(e){}
+    }
+  }else if(evidenceStorageBanner&&evidenceStorageBanner.kind===BUFFER_KIND){
+    try{ evidenceStorageBanner=null; renderEvidenceExportBanner(); }catch(e){}
   }
   return{evictedSetups,evictedZones,skipped,stillOverSetups,stillOverZones};
 }
@@ -19913,7 +19936,9 @@ function storageDiagnose(estimate,local,pressure,pkgCounts){
       +'because their evidence is not yet committed to the browser evidence store. '
       +'This is the deadlock: the buffer cannot shrink until capture succeeds, and capture '
       +'cannot succeed while storage is full.');
-    out.actions.push('Export the unexported packages first — that is what releases the eviction block.');
+    out.actions.push('Exporting does NOT release the eviction block. A blocked record is released once its trade\'s '
+      +'package is committed to the browser evidence store (capture at close, or the startup backfill). '
+      +'If closed trades stay blocked, evidence capture is failing — see Diagnostics → Evidence Platform.');
   } else if(pressure&&pressure.setupEvictable>0){
     out.findings.push(pressure.setupEvictable+' buffered setup(s) are over the cap and ARE '
       +'evictable — their evidence is already committed. Eviction runs on the next successful capture.');
@@ -20338,7 +20363,8 @@ function evidenceBannerHtml(){
   if(evidenceStorageBanner){
     const critical=evidenceStorageBanner.severity==='critical';
     parts.push('<div class="card" style="background:rgba(220,50,50,0.2);border:2px solid var(--red);margin-bottom:12px">'+
-      '<div style="color:var(--red);font-weight:700;font-size:12px">'+(critical?'⚠ EVIDENCE NOT BEING SAVED':'⚠ EVIDENCE WRITE PROBLEM')+'</div>'+
+      '<div style="color:var(--red);font-weight:700;font-size:12px">'+(critical?'⚠ EVIDENCE NOT BEING SAVED':
+        (evidenceStorageBanner.kind==='BUFFER_PROTECTED_OVER_BUDGET'?'⚠ EVIDENCE BUFFER OVER BUDGET (nothing deleted)':'⚠ EVIDENCE WRITE PROBLEM'))+'</div>'+
       '<div style="font-size:11px;color:var(--text2);margin-top:4px">'+escapeHtml(evidenceStorageBanner.message)+'</div>'+
       '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'+
         '<button class="secondary" onclick="evidenceExportAll(\'MANUAL\')">Export now</button>'+

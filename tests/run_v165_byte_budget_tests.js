@@ -233,13 +233,17 @@ t('SAFETY-3', 'the same rule for zones — protected zones survive and stillOver
     detail: 'all zones protected: nothing evicted, stillOver raised' };
 });
 
-t('SAFETY-4', 'stillOver reaches the OPERATOR. A buffer over budget whose every record is '
-  + 'protected will never shrink on its own, and only exporting evidence releases it', function () {
+t('SAFETY-4', 'stillOver reaches the OPERATOR. A buffer held over budget by protected records will '
+  + 'not shrink on its own. Since the 2026-12-06 banner fix the banner names the TRUE release (the trade\'s package committed '
+  + 'to tier (b)) and says exporting does NOT release it -- the old text "export evidence to release it" '
+  + 'was false and kept the operator exporting against a banner that could never clear', function () {
   const src = codeOf(fn('evidenceEvictBuffers'));
   return { pass: /stillOverSetups\|\|stillOverZones/.test(src)
-      && /export evidence to release it/i.test(src)
-      && /evidenceStorageBanner/.test(src),
-    detail: 'a banner is raised naming the export as the release' };
+      && /evidenceStorageBanner/.test(src)
+      && /Exporting does not release/.test(src)
+      && /not yet in the browser evidence store/.test(src)
+      && !/export evidence to release it/i.test(src),
+    detail: 'a banner is raised naming tier-(b) commit, not export, as the release' };
 });
 
 t('SAFETY-5', 'nothing here writes, removes or clears storage directly — eviction still goes '
