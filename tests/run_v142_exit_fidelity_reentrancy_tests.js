@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// RUN_ALL_EXEC: node tests/run_v142_exit_fidelity_reentrancy_tests.js
 'use strict';
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // v12.42.0 — EXIT FIDELITY AND POLL RE-ENTRANCY
@@ -313,6 +314,10 @@ function makePollRealm(tickImpl) {
   const ctx = {
     console: console, Date: Date, Promise: Promise, setTimeout: setTimeout, JSON: JSON,
     SCAN_PAIRS: ['EUR/USD', 'GBP/USD'],
+    // The guard has read ALEXG_LIVE_PAIRS (not SCAN_PAIRS) since 503c2450f (2026-09-06). Without it
+    // here, the guard's own observation try/catch swallowed a ReferenceError and PRE-3/PRE-4 failed
+    // on a realm defect while the real app, where ALEXG_LIVE_PAIRS exists, recorded correctly.
+    ALEXG_LIVE_PAIRS: ['EUR_USD', 'GBP_USD'],
     alexGAutoTrading: { enabled: true },
     __ticks: 0, __observations: [],
     generateDecisionEventId: function (p) { return p + '|' + (++ctx.__seq); }, __seq: 0,

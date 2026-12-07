@@ -527,7 +527,23 @@ preservation, and duplicate-trade identity.
 > `alexGEvaluatePairForLiveSetups()` to a real open must do the same**, or it will pass Mon–Wed and
 > fail Thu–Sun with no code change.
 
-### Evidence buffer banner suites (v12.69.1)
+### Market-data reliability suites (v12.69.2)
+
+| Suite | Fixtures | Covers |
+|---|---|---|
+| `tests/run_market_data_reliability_tests.js` | **26** | All of the following, listed below. |
+| `tests/run_v142_exit_fidelity_reentrancy_tests.js` | **32** | Exit fidelity and the ALEX poll guard. Registered in v12.69.2; PRE-3/PRE-4's stale realm was corrected. |
+
+`run_market_data_reliability_tests.js` covers:
+- OANDA failure classification: 504, CORS/network, 401, partial, duplicate/out-of-order, recovery;
+- stalled requests and bodies, released at the 30 s bound, with and without `AbortController`;
+- late responses, which are never read;
+- the real ALEX exit monitor resuming after a timed-out tick;
+- a real `scanPair` + `scanAll` sweep under partial failure;
+- the header data-coverage display.
+
+It uses fake timers, so no test waits 30 s.
+
 
 These are Node suites, run by `tests/run_all.sh` through their `// RUN_ALL_EXEC:` line and registered
 in `tests/expected_fixture_counts.tsv`. `run_v164` and `run_v165` predate v12.69.1 but were

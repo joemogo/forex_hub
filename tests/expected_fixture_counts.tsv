@@ -59,4 +59,5 @@ run_v1269_zone_persistence_tests.js	19
 run_v164_storage_diagnostic_tests.js	18
 run_v165_byte_budget_tests.js	19
 run_evidence_buffer_banner_tests.js	12
-run_market_data_reliability_tests.js	20
+run_v142_exit_fidelity_reentrancy_tests.js	32
+run_market_data_reliability_tests.js	26

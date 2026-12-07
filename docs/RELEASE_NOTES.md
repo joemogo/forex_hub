@@ -13,6 +13,65 @@ its change actually affects.
 
 ---
 
+## v12.69.2 — OANDA requests are bounded in time, and the header shows a data outage
+
+**Transport time bound and status display only.** Zero protected drift (64 functions, 4 constants
+byte-identical). No rule, gate, sizing, fill, exit-pricing, journal or broker-practice change.
+
+### Why
+
+Chrome showed repeated OANDA PRACTICE candle failures: HTTP 504, `net::ERR_FAILED` and CORS errors.
+
+**Already safe before this release.** Every one of those failures was already **fail-closed**: the
+pair is not evaluated, and no signal, entry, exit or P&L comes from it. The "CORS" errors are most
+likely OANDA edge 504s that carry no CORS header, which the browser reports as a network error. This
+is an inference: confirming it would need a request to OANDA.
+
+**Two defects were real:**
+
+1. **No request had a time bound.** One request that never answered held the ALEX poll guard. Every
+   later tick, including the open-position exit monitor, was then skipped until a reload, and JVM
+   sweeps stalled.
+2. **The header could not show a data outage.** A sweep in which every request failed still showed a
+   green dot and a fresh time, in the header and in the Dashboard "Connection" row.
+
+### What changed
+
+**`oandaFetch()`:**
+- It releases the caller after **30 s**, covering both the headers and the body, using its own
+  timer.
+- Where `AbortController` exists, it also aborts the transfer.
+- A response that arrives after expiry is never read, so it cannot change state or be processed
+  twice.
+- It is used by the five live market-data requests only. A timeout is the ordinary failure those
+  callers already fail closed on, and no retry is added.
+
+**The header** now shows `NO MARKET DATA (0/N)` with the dot off, or `market data K/N`, taken from
+the sweep's own results. A fully healthy sweep displays exactly as before.
+
+### Upgrade
+
+No storage change. Upgrading needs **no** clearing of `localStorage`, IndexedDB or the paper account.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `run_market_data_reliability_tests.js` | **26/26** (12/26 on 12.69.1) |
+| Mutants | **14/14 killed** |
+| `run_v142_exit_fidelity_reentrancy_tests.js` | **32/32** |
+| Every other runner | Identical to 12.69.1 |
+
+The reliability suite covers stalls with and without `AbortController`, late responses, the real
+exit monitor resuming with truthful provenance, and a real partial-failure sweep.
+
+**v142 correction.** PRE-3/PRE-4 had failed because the test realm lacked `ALEXG_LIVE_PAIRS`, which
+the guard has read since `503c2450f`. That was a stale test environment, not an app defect. With the
+realm corrected, PRE-3/PRE-4 fail if skipped-tick recording is removed. Both suites are now
+registered with `tests/run_all.sh`.
+
+---
+
 ## v12.69.1 — The evidence buffer warning is truthful, clears itself, and never hides a critical alert
 
 **Banner text and lifecycle only.** Zero protected drift (64 functions, 4 constants byte-identical).

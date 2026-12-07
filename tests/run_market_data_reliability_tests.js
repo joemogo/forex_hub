@@ -16,6 +16,10 @@
 //   STATUS-*  REPRODUCTION: a sweep in which every request failed still shows a green dot and a
 //             bare time in the header (fail on 12.69.1)
 //   SAFE-*    the timeout changes nothing else: same URL/headers, no leaked timer, JXA fallback
+//   LATE-*, NOABORT-*  the bound holds without AbortController / when fetch ignores the signal, and a
+//             response arriving after expiry is never read (no state change, no double processing)
+//   EXIT-*    the REAL ALEX exit monitor resumes after a timed-out tick; provenance stays truthful
+//   SWEEP-*   REAL scanPair + scanAll under partial failure: only COMPLETE pairs count as evaluated
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 const fs = require('fs');
 const path = require('path');
@@ -56,6 +60,7 @@ function makeTimers() {
     clearTimeout: function (k) { q.delete(k); },
     armed: function () { return q.size; },
     advance: async function (ms) {
+      for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
       now += ms;
       for (const [k, t] of [...q.entries()].sort((a, b) => a[1].at - b[1].at)) {
         if (t.at <= now && q.has(k)) { q.delete(k); t.f(); }
@@ -98,12 +103,13 @@ function makeApp(opts) {
   ctx.window = ctx;
   vm.createContext(ctx);
   const consts = ['MARKET_DATA_COMPLETENESS', 'MARKET_DATA_MIN_USABLE_CANDLES', 'MARKET_DATA_INTEGRITY',
-    'MARKET_DATA_TRANSPORT', 'OANDA_REQUEST_TIMEOUT_MS'];
+    'MARKET_DATA_TRANSPORT', 'OANDA_REQUEST_TIMEOUT_MS', 'ALEXG_LIVE_CANDLE_DURATION_MS'];
   consts.forEach(function (c) { const s = constStmt(c); if (s) vm.runInContext(s, ctx); });
   ['apiBase', 'marketDataAttachCompleteness', 'marketDataClassify', 'marketDataCandleIntegrity',
    'marketDataNormalizeIdentity', 'marketDataIdentityOutcome', 'marketDataCompletenessOf', 'oandaFetch',
    'fetchCandlesDiagnosed', 'fetchCandles', 'fetchPrice', 'fetchBidAsk', 'fetchCandlesRange',
-   'alexGFetchExecutableCandles', 'alexGLivePollTickGuarded', 'scanAll']
+   'alexGFetchExecutableCandles', 'alexGLivePollTickGuarded', 'scanAll', 'scanPair',
+   'alexGReconstructExitFromCandles', 'alexGCheckLivePositions']
     .forEach(function (n) { const s = fn(n); if (s) vm.runInContext(s, ctx); });
   return { ctx, timers, calls };
 }
@@ -308,6 +314,158 @@ function check(cond, msg) { if (!cond) throw new Error(msg); }
     const s = await sweep(ALL(() => 'COMPLETE'));
     check(!s.dotOff && /^[^·]+$/.test(s.text), 'a healthy sweep changed its display: "' + s.text + '"');
     return 'healthy sweep unchanged: "' + s.text + '", dot on (off-hours data is still COMPLETE data)';
+  });
+
+  // ══ LATE / NOABORT: the bound without cancellation; late responses have no consumer ══
+  await fixture('NOABORT-HANG', async function () {
+    // no AbortController AND a fetch that would ignore cancellation anyway
+    const { ctx, timers } = makeApp({ noAbortController: true });
+    ctx.router = () => new Promise(function () {});
+    const p = ctx.fetchBidAsk('EUR_USD');
+    await timers.advance(31000);
+    const s = await settledOrPending(p);
+    check(s.state === 'RESOLVED' && s.value === null, 'without AbortController a stalled request is still ' + s.state);
+    return 'no AbortController: stalled request still released as null at the bound';
+  });
+  await fixture('HANG-BODY-NOABORT', async function () {
+    // headers arrive, the body never does, and nothing can cancel it
+    const { ctx, timers } = makeApp({ noAbortController: true });
+    ctx.router = () => Promise.resolve({ ok: true, status: 200, json: () => new Promise(function () {}) });
+    const p = ctx.fetchCandlesDiagnosed('EUR_USD', 'H1', 220);
+    await timers.advance(31000);
+    const s = await settledOrPending(p);
+    check(s.state === 'RESOLVED' && s.value.candles === null && s.value.diagnostics.transportOutcome === 'NETWORK_ERROR',
+      'without cancellation a stalled body is still ' + s.state);
+    return 'no AbortController: stalled body released as NETWORK_ERROR at the bound';
+  });
+  await fixture('LATE-1', async function () {
+    const { ctx, timers } = makeApp();
+    let late, reads = 0;
+    ctx.router = () => new Promise(function (r) { late = () => r({ ok: true, status: 200,
+      json: function () { reads++; return Promise.resolve(pricing); } }); });   // ignores the signal
+    const p = ctx.fetchBidAsk('EUR_USD');
+    await timers.advance(31000);
+    const s0 = await settledOrPending(p);
+    check(s0.state === 'RESOLVED', 'the caller is still ' + s0.state + ' at the bound');
+    const v = s0.value;
+    late();                                                       // the answer arrives after expiry
+    for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+    check(v === null && reads === 0, 'late response was consumed: value=' + JSON.stringify(v) + ' bodyReads=' + reads);
+    return 'caller got null at the bound; the late response was never read';
+  });
+
+  // ══ EXIT: the real exit monitor across a timed-out tick ══
+  async function exitScenario(noAbort) {
+    const { ctx, timers } = makeApp({ noAbortController: noAbort });
+    const now = Date.now(), t0 = now - 3 * 3600e3;
+    const closes = [];
+    ctx.ALEXG_LIVE_CANDLE_DURATION_MS = ctx.ALEXG_LIVE_CANDLE_DURATION_MS || 60000;
+    Object.assign(ctx, {
+      pipSize: () => 0.0001, openPositionGeometryQuarantined: () => false,
+      saveAlexG() {}, saveAlexGRest() {}, renderAlexGLivePanel() {}, recordAlexGEngineError() {},
+      alexGUpdatePositionExcursionAndCheckExit: () => ({ hitStop: false, hitTarget: false, exitVal: null }),
+      alexGAccount: { balance: 10000, closedPositions: [], openPositions: [{ tradeId: 'T1', pair: 'EUR_USD', timeframe: 'H1',
+        direction: 'buy', entry: 1.1, stop: 1.095, target: 1.11, plannedRR: 2, openedAt: new Date(t0).toISOString(),
+        lastExitCheckTimestamp: t0, mfePips: 0, maePips: 0, mfeR: 0, maeR: 0, positionSize: 0.2, pipValue: 10 }] },
+      alexGCloseLivePosition(tradeId, result, exitPrice, ba, meta) {     // PROTECTED: stubbed, args recorded
+        closes.push({ tradeId, result, exitPrice, meta });
+        ctx.alexGAccount.openPositions = ctx.alexGAccount.openPositions.filter(p => p.tradeId !== tradeId);
+      }
+    });
+    function m1(bars) {   // OANDA M1 bid/ask shape
+      return { instrument: 'EUR_USD', granularity: 'M1', candles: bars.map(b => ({ time: new Date(b.t).toISOString(),
+        complete: true, bid: { o: String(b.o), h: String(b.h), l: String(b.l), c: String(b.c) },
+        ask: { o: String(b.o), h: String(b.h), l: String(b.l), c: String(b.c) } })) };
+    }
+    const lates = [];
+    // phase 1: everything stalls, and the stub ignores cancellation (worst case)
+    ctx.router = () => new Promise(function (r) { lates.push(r); });
+    const tick1 = ctx.alexGCheckLivePositions('S1');
+    await timers.advance(31000);   // exit-history request expires
+    await timers.advance(31000);   // then the live bid/ask snapshot request expires
+    const s1 = await settledOrPending(tick1);
+    const pos = ctx.alexGAccount.openPositions[0];
+    const after1 = { settled: s1.state, closes: closes.length, cursor: pos && pos.lastExitCheckTimestamp };
+    // phase 2: connectivity returns; one M1 bar 2 h ago traded through the stop
+    const stopBar = t0 + 3600e3;
+    ctx.router = (url) => Promise.resolve(respond(200, /pricing/.test(url) ? pricing
+      : m1([{ t: t0 + 60000, o: 1.1, h: 1.1003, l: 1.0998, c: 1.1001 }, { t: stopBar, o: 1.0960, h: 1.0962, l: 1.0940, c: 1.0945 }])));
+    const before2 = Date.now();
+    await ctx.alexGCheckLivePositions('S2');
+    // phase 3: the stalled phase-1 answers finally arrive -- a TARGET hit, which must not be applied
+    lates.forEach(r => r(respond(200, m1([{ t: t0 + 60000, o: 1.1, h: 1.112, l: 1.1, c: 1.111 }]))));
+    for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+    return { after1, closes, stopBar, before2, t0 };
+  }
+  for (const noAbort of [false, true]) {
+    await fixture(noAbort ? 'EXIT-RESUME-NOABORT' : 'EXIT-RESUME', async function () {
+      const r = await exitScenario(noAbort);
+      check(r.after1.settled === 'RESOLVED', 'the timed-out check never returned (' + r.after1.settled + ')');
+      check(r.after1.closes === 0 && r.after1.cursor === r.t0, 'a timed-out check closed or advanced: ' + JSON.stringify(r.after1));
+      check(r.closes.length === 1, r.closes.length + ' close(s) -- the late response was processed or nothing resumed');
+      const c = r.closes[0];
+      check(c.result === 'Loss' && c.exitPrice === 1.095, 'booked ' + c.result + ' @ ' + c.exitPrice + ', expected Loss @ the 1.095 stop');
+      check(c.meta.exitDetectionSource === 'historical_candle', 'source ' + c.meta.exitDetectionSource + ' (not a live snapshot, not a broker fill)');
+      check(c.meta.exitDetectedAt === r.stopBar + 60000 && c.meta.exitDetectedAt < r.before2,
+        'exitDetectedAt ' + c.meta.exitDetectedAt + ' is not the market bar end ' + (r.stopBar + 60000));
+      return 'timed-out tick: no close, cursor kept; next tick: ONE close, Loss @ stop, source historical_candle, ' +
+        'exitDetectedAt = bar end (market time, ~2 h before detection); late target-hit response ignored';
+    });
+  }
+
+  // ══ SWEEP: real scanPair + scanAll, mixed outcomes ══
+  await fixture('SWEEP-PARTIAL', async function () {
+    const { ctx, timers } = makeApp();
+    const el = {};
+    const node = id => el[id] || (el[id] = (function () { const cls = new Set(id === 'liveDot' ? ['off'] : []);
+      return { textContent: '', classList: { add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c) } }; })());
+    ctx.document = { getElementById: node };
+    const evaluatedWith = {};
+    vm.runInContext('var ALL_PAIRS=["EUR_USD","GBP_USD","USD_JPY","AUD_USD","NZD_USD","USD_CAD"], SWEEP_TIMEFRAME="H1",' +
+      '__jvmSweepToken=0, __jvmCurrentScanId=null, __jvmLastCompletedSweep=0, pairData={}, ALERT_THRESHOLD=70,' +
+      'activePair="EUR_USD", autoTrading={enabled:false}, firedAlerts=new Set(), __obs=[];' +
+      'function generateDecisionEventId(){ return "SCAN-z"; } function emitDecisionEvent(){}' +
+      'function recordPaperEngineError(){} function renderPairList(){} function updateSessionBadge(){}' +
+      'function renderScan(){} function renderMarketDataCompletenessDiagnostics(){} function dashboardIsVisible(){return false;}' +
+      'function renderDashboard(){} function checkPaperPositions(){} async function checkAutoTrades(){}' +
+      'async function runManualReviewScan(){} function evidenceRecordForwardObservations(o){ __obs.push(o.poll); }' +
+      'function addAlert(){} function getSession(){ return {}; }', ctx);
+    // PROTECTED evaluators: stubbed to record exactly what they were handed
+    ctx.detectSignals = (c, pair) => { evaluatedWith[pair] = c ? c.length : null; return c ? ['SIG'] : []; };
+    ctx.bestConfluence = (c) => ({ total: c ? 10 : 0 });
+    const plan = { EUR_USD: 'ok', GBP_USD: 'ok', USD_JPY: '504', AUD_USD: 'stall', NZD_USD: 'cors', USD_CAD: 'ok' };
+    const body = pair => ({ instrument: pair, granularity: 'H1', candles: candles(220) });
+    const route = (prevOk) => (url) => {
+      const pair = (/instruments\/([A-Z_]+)\//.exec(url) || /instruments=([A-Z_]+)/.exec(url))[1];
+      const mode = prevOk ? 'ok' : plan[pair];
+      if (mode === '504') return Promise.resolve(respond(504, {}));
+      if (mode === 'cors') return Promise.reject(new TypeError('Failed to fetch'));
+      if (mode === 'stall') return new Promise(function () {});
+      return Promise.resolve(respond(200, /pricing/.test(url) ? pricing : body(pair)));
+    };
+    async function runSweep() {
+      const p = ctx.scanAll();
+      for (let i = 0; i < 4; i++) await timers.advance(31000);
+      const s = await settledOrPending(p);
+      check(s.state === 'RESOLVED', 'sweep did not finish: ' + s.state);
+    }
+    ctx.router = route(true); await runSweep();                   // sweep 1: everything healthy
+    const fresh = Object.keys(evaluatedWith).filter(p => evaluatedWith[p] === 219).length;
+    ctx.router = route(false); await runSweep();                  // sweep 2: three pairs fail three ways
+    const last = vm.runInContext('__obs[__obs.length-1]', ctx);
+    const failed = ['USD_JPY', 'AUD_USD', 'NZD_USD'];
+    const pd = vm.runInContext('pairData', ctx);
+    check(fresh === 6, 'sweep 1 should evaluate all 6 pairs, got ' + fresh);
+    check(failed.every(p => evaluatedWith[p] === null), 'a failed pair was evaluated on data: ' + JSON.stringify(evaluatedWith));
+    check(failed.every(p => pd[p].evaluationSuppressed && pd[p].signals.length === 0),
+      'a failed pair kept signals from the previous sweep');
+    check(JSON.stringify(last.instrumentsEvaluated.sort()) === JSON.stringify(['EUR_USD', 'GBP_USD', 'USD_CAD']),
+      'ledger counted as evaluated: ' + JSON.stringify(last.instrumentsEvaluated));
+    check(last.instrumentsSkipped.filter(x => x.reason === 'MARKET_DATA_UNAVAILABLE').length === 3, 'skips not attributed');
+    const txt = node('scanStatus').textContent;
+    check(/market data 3\/6/.test(txt) && !node('liveDot').classList.contains('off'), 'header: "' + txt + '"');
+    return 'sweep 2: 504, CORS and stalled pairs evaluated on null, previous signals cleared, ledger evaluated=3/6 ' +
+      '(skips MARKET_DATA_UNAVAILABLE), header "' + txt.replace(/^.*· /, '') + '"';
   });
 
   // ══ SAFE: the time bound changes nothing else ══

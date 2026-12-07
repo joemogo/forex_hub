@@ -11,6 +11,26 @@ instead — this file is for things that are working exactly as currently design
 **Rule for future releases:** update this file whenever a release closes one of these gaps, or
 opens a new one that should be disclosed here rather than silently shipped.
 
+## Browser-side OANDA failures cannot always be told apart (disclosed in v12.69.2)
+
+**Status:** open. This is external, not a MOGO defect.
+
+**Why the status is lost.** An OANDA edge error, for example a 504, that carries no
+`Access-Control-Allow-Origin` header reaches script as `TypeError: Failed to fetch`. MOGO therefore
+records `NETWORK_ERROR` with no HTTP status, and cannot distinguish it from a true CORS refusal or
+being offline. Every such case is fail-closed.
+
+**What MOGO does not check:**
+- **Frozen feeds.** There is no provider-side freshness check, so a valid but frozen series served
+  during market hours would still read as COMPLETE. This has not been observed.
+- **Exit-check timing.** A fully stalled exit check costs up to two 30 s bounds per open position,
+  one for history and one for the snapshot, while the poll guard is held. It is bounded, and missed
+  exits are reconstructed from M1 history, but detection is delayed.
+
+**How to read the close record.** `exitDetectedAt` on a `historical_candle` close is the MARKET time
+of the M1 bar that hit the stop or target. `closedAt` is when MOGO recorded it. Neither is a broker
+fill.
+
 ## Evidence write-failure history is memory-only (disclosed in v12.69.1)
 
 **Status:** open, by design. Disclosed, not fixed.
