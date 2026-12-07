@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// RUN_ALL_EXEC: node tests/run_v165_byte_budget_tests.js
 'use strict';
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // v12.64.0 — BYTE-AWARE BUFFER BUDGETS
@@ -299,7 +300,7 @@ t('GUARD-2', 'zero protected drift — the eviction path was already unprotected
 let pass = 0;
 results.forEach(function (r) {
   if (r.pass) pass++;
-  console.log((r.pass ? '  PASS  ' : '  FAIL  ') + r.name + '  ' + r.desc);
+  console.log((r.pass ? 'PASS -- ' : 'FAIL -- ') + r.name + ': ' + r.desc);
   if (r.detail) console.log('          ' + r.detail);
 });
 console.log('\n  ' + pass + ' / ' + results.length + ' passed');

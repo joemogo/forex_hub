@@ -527,6 +527,19 @@ preservation, and duplicate-trade identity.
 > `alexGEvaluatePairForLiveSetups()` to a real open must do the same**, or it will pass Mon–Wed and
 > fail Thu–Sun with no code change.
 
+### Evidence buffer banner suites (v12.69.1)
+
+These are Node suites, run by `tests/run_all.sh` through their `// RUN_ALL_EXEC:` line and registered
+in `tests/expected_fixture_counts.tsv`. `run_v164` and `run_v165` predate v12.69.1 but were
+unregistered: they printed a format the harness does not count and had no exec line, so under
+`osascript` they could not run. v12.69.1 registered them because it changes the code they test.
+
+| Suite | Fixtures | Covers |
+|---|---|---|
+| `tests/run_evidence_buffer_banner_tests.js` | **12** | BAN-CLAIM/ADVICE/STICKY/CLOBBER reproductions (fail on 12.69.0). BAN-CLEAR-SCOPE: the warning never clears another banner. SAFE-1..6: no protected record deleted, export state irrelevant to eviction, restart recomputes, unprotected overflow still trimmed. |
+| `tests/run_v165_byte_budget_tests.js` | **19** | Byte-budget eviction. GUARD-2: zero protected drift, which needs `regression-baseline.json`. |
+| `tests/run_v164_storage_diagnostic_tests.js` | **18** | Diagnostics → Storage findings and advice. |
+
 ## 4. Trader Intelligence suites (Python)
 
 The research subsystem under `docs/trader-intelligence/` and `scripts/trader_intelligence/` is

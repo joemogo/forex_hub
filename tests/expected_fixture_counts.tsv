@@ -56,3 +56,6 @@ run_v167_carry_feasibility_tests.js	16
 run_v168_dashboard_coverage_note_tests.js	8
 run_v169_carry_backtest_tests.js	28
 run_v1269_zone_persistence_tests.js	19
+run_v164_storage_diagnostic_tests.js	18
+run_v165_byte_budget_tests.js	19
+run_evidence_buffer_banner_tests.js	12

@@ -11,6 +11,19 @@ instead — this file is for things that are working exactly as currently design
 **Rule for future releases:** update this file whenever a release closes one of these gaps, or
 opens a new one that should be disclosed here rather than silently shipped.
 
+## Evidence write-failure history is memory-only (disclosed in v12.69.1)
+
+**Status:** open, by design. Disclosed, not fixed.
+
+`evidenceWriteFailures` (the last 50) and `evidenceStorageBanner` live only in page memory. A reload
+or a deploy erases them. So a clean write-failure log shows only that **this page session** recorded
+no failure; it says nothing about earlier sessions. Before reloading an instance whose banner is
+under investigation, collect them read-only from the console first.
+
+v12.69.1 also means a buffer warning no longer survives its condition. Once the buffer is back under
+budget, the warning is gone and leaves no trace. The Diagnostics → Storage findings remain the place
+to see the current state.
+
 ## ALEX zone state: the legacy `localStorage` copy is retained, and the zone byte-trim still runs (v12.69.0)
 
 **Status:** open — two **operator decisions**, deliberately not taken by the release that created them.

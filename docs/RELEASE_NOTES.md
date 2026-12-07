@@ -13,6 +13,60 @@ its change actually affects.
 
 ---
 
+## v12.69.1 — The evidence buffer warning is truthful, clears itself, and never hides a critical alert
+
+**Banner text and lifecycle only.** Zero protected drift (64 functions, 4 constants byte-identical).
+Keep/evict decisions, budgets, the protection rule, storage formats, trading, sizing and execution are
+unchanged.
+
+### Why
+
+The red "EVIDENCE WRITE PROBLEM" banner read *"Buffer over its size budget and every remaining record
+is protected — export evidence to release it."* It stayed up on the operator instance even after the
+live read-only diagnostic showed both buffers under budget, no closed trade lacking its package, and
+an empty write-failure log. Four defects, all reproduced:
+
+1. **Wrong advice.** Exporting never releases a protected record. Only a package committed to the
+   IndexedDB evidence store, or the position closing, does. Diagnostics → Storage repeated it.
+2. **Sticky.** The banner was set and never cleared, so it outlived its condition until a reload.
+3. **False claim.** "Every remaining record is protected" appeared after every unprotected record had
+   been evicted. One open position on an old zone is enough.
+4. **Masking.** It unconditionally overwrote the current banner, including the critical "Storage full"
+   alert.
+
+### What changed
+
+- **The warning now says what is actually true:** how far over budget the buffer is, and how many
+  protected records belong to open positions versus closed trades still awaiting their package. It
+  states that exporting does not release them.
+- **It is tagged `BUFFER_PROTECTED_OVER_BUDGET`.** It is cleared on the next eviction pass once the
+  buffer is no longer over, is never written over another banner, and never clears another banner.
+- **The trimmers gained report-only fields** (`protectedOverIds`, `protectedOverBytes`).
+- **The Diagnostics → Storage advice was corrected.**
+
+### Upgrade
+
+No migration. Nothing about the banner is persisted, so upgrading needs **no** clearing of
+`localStorage`, IndexedDB or the paper account. A stale banner from 12.69.0 disappears on load.
+
+### Verification
+
+| Suite | 12.69.0 | 12.69.1 |
+|---|---|---|
+| `run_evidence_buffer_banner_tests.js` (new) | 6/12 (the failures reproduce the defects) | 12/12 |
+| `run_v165_byte_budget_tests.js` | — | 19/19 |
+| `run_v164_storage_diagnostic_tests.js` | — | 18/18 |
+| `run_v1269_zone_persistence_tests.js` | — | 19/19 |
+| v128 evidence platform | — | 331/331 |
+| paper audit | — | 391/391 |
+
+- **v165 SAFETY-4 was corrected,** because it pinned the false advice.
+- **7/7 mutants were killed.**
+- **All three suites are now registered with `tests/run_all.sh`.** Each has a `RUN_ALL_EXEC` line, an
+  entry in `expected_fixture_counts.tsv` and `PASS -- ` output lines.
+
+---
+
 ## v12.69.0 — ALEX zone state moves to IndexedDB
 
 **Persistence-only correction.** Zero protected drift (64 functions, 4 constants byte-identical). No

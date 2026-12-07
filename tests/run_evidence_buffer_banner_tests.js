@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// RUN_ALL_EXEC: node tests/run_evidence_buffer_banner_tests.js
 'use strict';
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // EVIDENCE BUFFER BANNER — "Buffer over its size budget and every remaining record is protected"
@@ -250,7 +251,7 @@ t('SAFE-6', 'an unprotected over-budget buffer is trimmed to budget with NO bann
 let ok = 0;
 for (const r of results) {
   if (r.pass) ok++;
-  console.log((r.pass ? 'PASS ' : 'FAIL ') + r.name + ' -- ' + r.detail);
+  console.log((r.pass ? 'PASS -- ' : 'FAIL -- ') + r.name + ': ' + r.detail);
 }
 console.log('\n  ' + ok + ' / ' + results.length + ' passed');
 process.exit(ok === results.length ? 0 : 1);

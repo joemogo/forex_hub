@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// RUN_ALL_EXEC: node tests/run_v164_storage_diagnostic_tests.js
 'use strict';
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // v12.63.0 — STORAGE DIAGNOSTIC: WHAT IS FULL, AND WHAT IS SAFE TO RECLAIM
@@ -294,7 +295,7 @@ t('GUARD-2', 'zero protected drift — this is a read-only diagnostic, not a beh
 let pass = 0;
 results.forEach(function (r) {
   if (r.pass) pass++;
-  console.log((r.pass ? '  PASS  ' : '  FAIL  ') + r.name + '  ' + r.desc);
+  console.log((r.pass ? 'PASS -- ' : 'FAIL -- ') + r.name + ': ' + r.desc);
   if (r.detail) console.log('          ' + r.detail);
 });
 console.log('\n  ' + pass + ' / ' + results.length + ' passed');
