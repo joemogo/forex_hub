@@ -6687,7 +6687,7 @@ async function alexGFetchExecutableCandles(pair,fromMs,toMs){
     while(cursor<toMs&&guard<20){
       guard++;
       const url=`${apiBase()}/v3/instruments/${pair}/candles?granularity=M1&price=BA&count=5000&from=${encodeURIComponent(new Date(cursor).toISOString())}`;
-      const r=await fetch(url,{headers:{'Authorization':`Bearer ${cfg.key}`,'Accept-Datetime-Format':'RFC3339'}});
+      const r=await oandaFetch(url,{headers:{'Authorization':`Bearer ${cfg.key}`,'Accept-Datetime-Format':'RFC3339'}});
       if(!r.ok) return null;
       const d=await r.json();
       if(!d.candles) return null;
@@ -8605,10 +8605,53 @@ const MARKET_DATA_TRANSPORT=Object.freeze({
   NO_CANDLES_FIELD:'NO_CANDLES_FIELD', // 200, parsed, but no `candles` -- a shape MOGO cannot read
   NETWORK_ERROR:'NETWORK_ERROR'        // never answered: DNS, TLS, CORS, offline, abort
 });
+// ══════════════════════════════════════════════════════════════════════════════════════════
+// MARKET-DATA REQUESTS ARE BOUNDED IN TIME (2026-12-06, market-data reliability review).
+// No OANDA request in this file had a timeout, and a browser fetch has none of its own: a request
+// whose response (or body) stalls stays pending until the connection dies, which may be never.
+// Every caller already treats a thrown fetch as a failure (NETWORK_ERROR / null) and fails closed,
+// but a request that NEVER settles is not a failure -- it is a hang, and a hang is worse:
+//   * alexGLivePollTickGuarded holds alexGPollInFlight across the whole tick, so ONE stalled
+//     request makes every later tick SKIPPED_POLL_IN_FLIGHT -- including the exit monitor for open
+//     positions -- until the page is reloaded;
+//   * scanAll has no re-entrancy guard, so stalled sweeps accumulate behind new ones.
+// oandaFetch aborts after OANDA_REQUEST_TIMEOUT_MS (headers AND body), which turns a hang into
+// the ordinary thrown failure every caller already handles. Transport only: same URL, same
+// headers, same return value; no retry is added (the next poll/sweep is the retry, as before).
+// Falls back to plain fetch where AbortController does not exist.
+const OANDA_REQUEST_TIMEOUT_MS=30000;
+function oandaFetch(url,init){
+  if(typeof AbortController!=='function'||typeof setTimeout!=='function') return fetch(url,init);
+  const ac=new AbortController();
+  // The caller is released by the time bound ITSELF, not only by fetch honouring the signal.
+  let expire;
+  const expired=new Promise(function(res,rej){ expire=rej; });
+  expired.catch(function(){});
+  const timer=setTimeout(function(){
+    const err=new Error('OANDA request exceeded '+OANDA_REQUEST_TIMEOUT_MS+' ms');
+    err.name='TimeoutError';
+    try{ ac.abort(); }catch(e){}
+    expire(err);
+  },OANDA_REQUEST_TIMEOUT_MS);
+  const done=function(){ try{ clearTimeout(timer); }catch(e){} };
+  let pending;
+  try{ pending=fetch(url,Object.assign({},init||{},{signal:ac.signal})); }
+  catch(e){ done(); throw e; }
+  return Promise.race([Promise.resolve(pending),expired]).then(function(r){
+    // The timer stays armed until the BODY is read, so a stalled body is bounded too.
+    if(r&&r.ok&&typeof r.json==='function'){
+      const readJson=r.json.bind(r);
+      try{ r.json=function(){ return Promise.race([Promise.resolve().then(readJson),expired])
+        .then(function(v){ done(); return v; },function(e){ done(); throw e; }); }; }
+      catch(e){ done(); }
+    }else done();
+    return r;
+  },function(e){ done(); throw e; });
+}
 async function fetchCandlesDiagnosed(pair,tf,count=220){
   const startedAt=Date.now();
   try{
-    const r=await fetch(`${apiBase()}/v3/instruments/${pair}/candles?count=${count}&granularity=${tf}&price=M`,
+    const r=await oandaFetch(`${apiBase()}/v3/instruments/${pair}/candles?count=${count}&granularity=${tf}&price=M`,
       {headers:{'Authorization':`Bearer ${cfg.key}`,'Accept-Datetime-Format':'RFC3339'}});
     if(!r.ok) return{candles:null,diagnostics:{transportOutcome:MARKET_DATA_TRANSPORT.HTTP_ERROR,
       httpStatus:r.status,requestedCount:count,receivedCount:0,
@@ -8664,7 +8707,7 @@ async function fetchCandles(pair,tf,count=220){
 }
 async function fetchPrice(pair){
   try{
-    const r=await fetch(`${apiBase()}/v3/accounts/${cfg.accountId}/pricing?instruments=${pair}`,
+    const r=await oandaFetch(`${apiBase()}/v3/accounts/${cfg.accountId}/pricing?instruments=${pair}`,
       {headers:{'Authorization':`Bearer ${cfg.key}`}});
     if(!r.ok) return null;
     const d=await r.json();
@@ -8677,7 +8720,7 @@ async function fetchPrice(pair){
 // fill using one shared mid-price average, which silently hides the spread entirely.
 async function fetchBidAsk(pair){
   try{
-    const r=await fetch(`${apiBase()}/v3/accounts/${cfg.accountId}/pricing?instruments=${pair}`,
+    const r=await oandaFetch(`${apiBase()}/v3/accounts/${cfg.accountId}/pricing?instruments=${pair}`,
       {headers:{'Authorization':`Bearer ${cfg.key}`}});
     if(!r.ok) return null;
     const d=await r.json();
@@ -8706,7 +8749,7 @@ async function fetchCandlesRange(pair,tf,totalCount){
     if(to) url+=`&to=${encodeURIComponent(to)}`;
     let r;
     pagesRequested++;
-    try{r=await fetch(url,{headers:{'Authorization':`Bearer ${cfg.key}`,'Accept-Datetime-Format':'RFC3339'}});}
+    try{r=await oandaFetch(url,{headers:{'Authorization':`Bearer ${cfg.key}`,'Accept-Datetime-Format':'RFC3339'}});}
     catch{termination='NETWORK_ERROR';break;}
     lastHttpStatus=r.status;
     if(!r.ok){termination='HTTP_ERROR';break;}
@@ -12071,7 +12114,24 @@ async function scanAll(){
     __jvmLastCompletedSweep=__jvmSweep;
     const high=Object.values(pairData).filter(d=>d.conf&&d.conf.total>=ALERT_THRESHOLD).length;
     document.getElementById('setupCount').textContent=`${high} setups`;
-    document.getElementById('scanStatus').textContent=`${new Date().toLocaleTimeString()}`;
+    // 2026-12-06 market-data reliability review: this line used to print the sweep's finish time
+    // and nothing else, and #liveDot was switched on at sweep start and never switched off -- so a
+    // sweep in which EVERY candle request failed (HTTP 504, CORS/network rejection) still showed a
+    // green dot and a fresh time in the header and in the Dashboard "Connection" row. The coverage
+    // below is THIS sweep's own (__jvmResults, written by scanPair), never pairData. Display only.
+    try{
+      const __st=document.getElementById('scanStatus'),__dot=document.getElementById('liveDot');
+      const __n=__jvmDispatched.length;
+      const __ok=__jvmDispatched.filter(function(p){ return __jvmResults[p]===MARKET_DATA_COMPLETENESS.COMPLETE; }).length;
+      const __time=`${new Date().toLocaleTimeString()}`;
+      if(__n>0&&__ok===0){
+        __st.textContent=__time+' · NO MARKET DATA (0/'+__n+')';
+        __dot.classList.add('off');
+      }else{
+        __st.textContent=__ok<__n?__time+' · market data '+__ok+'/'+__n:__time;
+        __dot.classList.remove('off');
+      }
+    }catch(e){ /* status chrome is display only and must never gate the sweep */ }
     updateSessionBadge();
     const ad=pairData[activePair];
     if(ad){
