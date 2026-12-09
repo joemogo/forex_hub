@@ -45,6 +45,7 @@ tests.trader_intelligence.test_observation_graph_reconcile	12
 tests.trader_intelligence.test_observation_integrity	20
 tests.trader_intelligence.test_platform_health	31
 tests.trader_intelligence.test_population_fidelity	58
+tests.trader_intelligence.test_publication_guard	19
 tests.trader_intelligence.test_python_test_counts	13
 tests.trader_intelligence.test_r6_execution_evidence	53
 tests.trader_intelligence.test_research_assimilation	49

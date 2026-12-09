@@ -133,16 +133,47 @@ base. A second Claude session then committed five times on the same branch, and 
 would have destroyed three commits that existed nowhere else, *then* failed at the final step —
 so the operator would have seen an error, no success line, and the work already gone.
 
-**Use a temp ref, and publish only to `mogo-main`:**
+**Use a temp ref, run the publication guard, and publish only to `mogo-main`:**
 
+<!-- guarded-deploy:begin (tests/trader_intelligence/test_publication_guard.py runs this block verbatim) -->
 ```
 cd ~/Desktop/"Forex Hub" \
+  && git fetch origin \
   && git fetch <bundle> refs/heads/<branch>:refs/temp/<release> \
+  && G="${TMPDIR:-/tmp}/mogo-guard-<release>" && rm -rf "$G" && mkdir -p "$G" \
+  && git archive origin/mogo-main scripts/publication_guard.py scripts/publication_guard_denylist.json | tar -x -C "$G" \
+  && python3 "$G/scripts/publication_guard.py" --repo . --remote origin --ref refs/temp/<release> --dest mogo-main \
   && git push origin refs/temp/<release>:mogo-main \
   && echo "=== DEPLOYED OK ==="
 ```
+<!-- guarded-deploy:end -->
 
-No `+`, a ref that cannot already exist, and his working branch is never touched. `mogo-main` is the
+No `+`, a ref that cannot already exist, and his working branch is never touched.
+
+**The publication guard is a required step of every push, not an optional check.** It refuses
+private OANDA-derived research evidence (S-1 raw responses, ledgers, cost profiles, the private S-1/S-2
+reports, account- and token-shaped data) anywhere in the history the push would introduce, refuses a
+non-fast-forward, and fails closed (exit 2) when it cannot tell what is already published. Only
+`PUBLICATION GUARD: PASS` lets the `&&` chain reach `git push`. Three details matter:
+
+- The guard is taken from the **already-published** `origin/mogo-main`, never from the candidate and
+  never from whatever branch his working tree has checked out, so a release cannot ship a weakened
+  guard that then approves itself. `git fetch origin` first, so "already published" is current.
+- Before quoting the command, the session runs the same guard here
+  (`python3 scripts/publication_guard.py --remote origin --ref <branch> --dest mogo-main`) and puts its
+  PASS output in the release report. A BLOCKED or ERROR result means there is no command to quote.
+- `claude/research-discovery-phase2-20261207` is **private**: it holds OANDA-derived evidence and is
+  never bundled, pushed or merged. The guard blocks it; do not look for a way around that.
+
+**What this does not enforce.** The guard is a check in a documented command, not a server-side rule.
+Nothing stops a push typed without it, a push from another clone or machine, a GitHub web upload
+("Add files via upload" commits land on `main` that way), or a force push. GitHub branch protection
+or a local `pre-push` hook would be the enforcing layer; neither is installed.
+
+**Bootstrap, once:** the release that first adds `scripts/publication_guard.py` to `mogo-main`
+cannot take the guard from `origin/mogo-main`, because it is not there yet. For that release only,
+replace `git archive origin/mogo-main` with `git archive refs/temp/<release>`; the session has already
+run the same guard against that commit and reported PASS. `mogo-main` is the
 branch the live PAPER instance serves, so it is the only one a deploy needs. Pushing the working
 branch was always just a backup copy, and it is the half that can destroy things.
 
