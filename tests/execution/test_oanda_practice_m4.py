@@ -764,9 +764,10 @@ class TestTheApprovedEntryLimitIsEnforced(Base):
         self.assertEqual((self.broker.posts, self.writes()), (0, []))
 
     def test_the_first_trade_replayed_under_its_approved_limit_is_refused_before_any_write(self):
-        # 13:56Z on 2026-11-09: ask 1.12026 + 1 pip slippage = 1.12036, above the approved 1.11980.
-        self.broker.prices["EUR_USD"].update(bid="1.12010", ask="1.12026")
-        self.assert_refused(self.order_file(stopLossPrice="1.09750", maxEntryPrice="1.11980", maxSpread="0.00030"))
+        # The first trade's situation with SYNTHETIC prices: ask 1.10020 + 1 pip slippage = 1.10030, above
+        # the approved 1.10000.
+        self.broker.prices["EUR_USD"].update(bid="1.10004", ask="1.10020")
+        self.assert_refused(self.order_file(stopLossPrice="1.09750", maxEntryPrice="1.10000", maxSpread="0.00030"))
 
     def test_a_buy_whose_bound_would_pass_the_limit_is_refused_and_one_at_it_fills(self):
         self.broker.prices["EUR_USD"].update(bid="1.10011", ask="1.10021")     # bound 1.10031 > 1.10030
