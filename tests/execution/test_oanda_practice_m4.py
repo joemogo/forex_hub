@@ -570,7 +570,7 @@ class TestDocumentedV20Shapes(unittest.TestCase):
 
 
 # ---- repair A: the practice API answers 404 for a CLOSED trade ------------------------------
-with open(os.path.join(HERE, "fixtures", "oanda_practice_observed_first_trade_20261109.json"),
+with open(os.path.join(HERE, "fixtures", "oanda_practice_first_trade_synthetic.json"),
           encoding="utf-8") as _h:
     OBSERVED = json.load(_h)
 
@@ -606,7 +606,7 @@ class TestAClosedTrade404ReconcilesOnlyFromCloseEvidence(Base):
 
 
 class TestTheObservedFirstTradeReplay(unittest.TestCase):
-    """The REAL 2026-11-09 broker evidence, replayed into a journal in the state the live one was
+    """A SYNTHETIC replica of the 2026-11-09 broker evidence (same shape, invented values), replayed into a journal in the state the live one was
     left in (CLOSED after a CLOSE_FILLED close). Reads only: the canned adapter has no write."""
 
     def setUp(self):
@@ -621,21 +621,21 @@ class TestTheObservedFirstTradeReplay(unittest.TestCase):
     def seed(self, state):
         journal = jn.Journal(os.path.join(state, "journal.sqlite3"))
         try:
-            auth = order_auth(authorizationId=OBSERVED["authorization_id"], stopLossPrice="1.11757",
-                              maxEntryPrice="1.12036", maxSpread="0.00030")
+            auth = order_auth(authorizationId=OBSERVED["authorization_id"], stopLossPrice="1.09750",
+                              maxEntryPrice="1.10035", maxSpread="0.00030")
             self.assertEqual(auth.client_order_id, OBSERVED["client_id"])
-            journal.reserve(auth, 1, Decimal("1.12036"), OBSERVED["last_transaction_id_before"], b"{}", [],
+            journal.reserve(auth, 1, Decimal("1.10035"), OBSERVED["last_transaction_id_before"], b"{}", [],
                             balance_before=Decimal(OBSERVED["balance_before"]))
             journal.transition(auth.intent_id, jn.FILLED, broker_order_id="4", broker_trade_id="5",
-                               fill_price=Decimal("1.12032"), fill_units=Decimal("1"))
-            journal.open_position(auth.intent_id, "5", "EUR_USD", 1, "1.11757")   # as the executor passes it
+                               fill_price=Decimal("1.10030"), fill_units=Decimal("1"))
+            journal.open_position(auth.intent_id, "5", "EUR_USD", 1, "1.09750")   # as the executor passes it
             journal.transition_position(auth.intent_id, jn.PROTECTED, reason="STOP_VERIFIED", stop_order_id="6")
             close = authz.parse_close_authorization(json.dumps(dict(
                 demo.CLOSE_AUTHORIZATION, clientOrderId=OBSERVED["client_id"], tradeId="5")).encode())
             journal.transition_position(auth.intent_id, jn.CLOSING, reason="CLOSE_REQUESTED", consume_close=close,
                                         last_transaction_id_before_close="6")
             journal.transition_position(auth.intent_id, jn.CLOSED, reason="CLOSE_FILLED",
-                                        exit_price=Decimal("1.11911"), close_reason="MARKET_ORDER_TRADE_CLOSE")
+                                        exit_price=Decimal("1.09910"), close_reason="MARKET_ORDER_TRADE_CLOSE")
             return auth.intent_id
         finally:
             journal.close()
@@ -677,8 +677,8 @@ class TestTheObservedFirstTradeReplay(unittest.TestCase):
         self.assertEqual((pos["state"], halts, report["halted"]), (jn.RECONCILED, [], []))
         self.assertEqual({k: pos[k] for k in ("entry_fill_id", "entry_price", "close_fill_id", "exit_price",
                                               "realized_pl", "financing", "commission", "net_pl", "balance_after")},
-                         {"entry_fill_id": "5", "entry_price": "1.12032", "close_fill_id": "8",
-                          "exit_price": "1.11911", "realized_pl": "-0.0012", "financing": "0",
+                         {"entry_fill_id": "5", "entry_price": "1.10030", "close_fill_id": "8",
+                          "exit_price": "1.09910", "realized_pl": "-0.0012", "financing": "0",
                           "commission": "0", "net_pl": "-0.0012", "balance_after": "99999.9988"})
         self.assertTrue(self.asked and set(self.asked) <= READ_OPERATIONS, self.asked)
 
@@ -766,7 +766,7 @@ class TestTheApprovedEntryLimitIsEnforced(Base):
     def test_the_first_trade_replayed_under_its_approved_limit_is_refused_before_any_write(self):
         # 13:56Z on 2026-11-09: ask 1.12026 + 1 pip slippage = 1.12036, above the approved 1.11980.
         self.broker.prices["EUR_USD"].update(bid="1.12010", ask="1.12026")
-        self.assert_refused(self.order_file(stopLossPrice="1.11757", maxEntryPrice="1.11980", maxSpread="0.00030"))
+        self.assert_refused(self.order_file(stopLossPrice="1.09750", maxEntryPrice="1.11980", maxSpread="0.00030"))
 
     def test_a_buy_whose_bound_would_pass_the_limit_is_refused_and_one_at_it_fills(self):
         self.broker.prices["EUR_USD"].update(bid="1.10011", ask="1.10021")     # bound 1.10031 > 1.10030

@@ -1,8 +1,8 @@
 {
- "_source": "Observed on the OANDA practice API for MOGO's first live practice trade, 2026-11-09 (entry 13:56:25Z, close 14:36:06Z), read with A2 GET requests at 14:37:47Z. Sanitized: accountID, userID, requestID and batchID removed; order-book depth (bids/asks) removed. Values otherwise verbatim. Do not edit: this is evidence, not a fixture to tune.",
- "authorization_id": "AUTH-20261109-0002",
+ "_source": "SYNTHETIC. Same JSON shape as the OANDA v20 practice responses read for MOGO's first practice trade (2026-11-09): field names, transaction sequence, units, the P/L arithmetic (-0.0012 on 1 unit) and the closed-trade 404 body are kept; every price, timestamp, conversion factor and identifier is invented. Replaces the sanitized observed fixture so no broker-observed values are kept going forward.",
+ "authorization_id": "AUTH-SYNTHETIC-0001",
  "balance_before": "100000.0000",
- "client_id": "MOGO-4b39b8a8f23d2c35",
+ "client_id": "MOGO-6df8cf503cf12d9a",
  "closed_trade_details_404": {
   "errorCode": "NO_SUCH_TRADE",
   "errorMessage": "The trade ID specified does not exist",
@@ -27,24 +27,24 @@
   "transactions": [
    {
     "clientExtensions": {
-     "comment": "AUTH-20261109-0002",
-     "id": "MOGO-4b39b8a8f23d2c35",
+     "comment": "AUTH-SYNTHETIC-0001",
+     "id": "MOGO-6df8cf503cf12d9a",
      "tag": "MOGO_BROKER_PRACTICE"
     },
     "id": "4",
     "instrument": "EUR_USD",
     "positionFill": "OPEN_ONLY",
-    "priceBound": "1.12036",
+    "priceBound": "1.10035",
     "reason": "CLIENT_ORDER",
     "stopLossOnFill": {
-     "price": "1.11757",
+     "price": "1.09750",
      "timeInForce": "GTC",
      "triggerMode": "TOP_OF_BOOK"
     },
-    "time": "2026-11-09T13:56:25.954148863Z",
+    "time": "2026-11-03T10:00:00.000000000Z",
     "timeInForce": "FOK",
     "tradeClientExtensions": {
-     "id": "MOGO-4b39b8a8f23d2c35",
+     "id": "MOGO-6df8cf503cf12d9a",
      "tag": "MOGO_BROKER_PRACTICE"
     },
     "type": "MARKET_ORDER",
@@ -54,15 +54,15 @@
     "accountBalance": "100000.0000",
     "baseFinancing": "0",
     "baseFinancingHomeConversionCost": "0.0000000",
-    "clientOrderID": "MOGO-4b39b8a8f23d2c35",
+    "clientOrderID": "MOGO-6df8cf503cf12d9a",
     "commission": "0.0000",
     "financing": "0.0000",
     "fullPrice": {
-     "closeoutAsk": "1.12042",
-     "closeoutBid": "1.12006",
-     "time": "2026-11-09T13:56:25.840816691Z"
+     "closeoutAsk": "1.10040",
+     "closeoutBid": "1.10010",
+     "time": "2026-11-03T09:59:59.900000000Z"
     },
-    "fullVWAP": "1.12032",
+    "fullVWAP": "1.10030",
     "gainQuoteHomeConversionFactor": "1",
     "guaranteedExecutionFee": "0.0000",
     "guaranteedExecutionFeeHomeConversionCost": "0",
@@ -70,13 +70,13 @@
     "homeConversionCost": "0.0000000",
     "homeConversionFactors": {
      "gainBaseHome": {
-      "factor": "1.1090376"
+      "factor": "1.1000000"
      },
      "gainQuoteHome": {
       "factor": "1"
      },
      "lossBaseHome": {
-      "factor": "1.1314424"
+      "factor": "1.1200000"
      },
      "lossQuoteHome": {
       "factor": "1"
@@ -88,22 +88,22 @@
     "orderID": "4",
     "pl": "0.0000",
     "plHomeConversionCost": "0",
-    "price": "1.12032",
+    "price": "1.10030",
     "quoteGuaranteedExecutionFee": "0",
     "quotePL": "0",
     "reason": "MARKET_ORDER",
     "requestedUnits": "1",
-    "time": "2026-11-09T13:56:25.954148863Z",
+    "time": "2026-11-03T10:00:00.000000000Z",
     "tradeOpened": {
      "clientExtensions": {
-      "id": "MOGO-4b39b8a8f23d2c35",
+      "id": "MOGO-6df8cf503cf12d9a",
       "tag": "MOGO_BROKER_PRACTICE"
      },
      "guaranteedExecutionFee": "0.0000",
      "guaranteedExecutionFeeHomeConversionCost": "0",
      "halfSpreadCost": "0.0001",
-     "initialMarginRequired": "0.0224",
-     "price": "1.12032",
+     "initialMarginRequired": "0.0220",
+     "price": "1.10030",
      "quoteGuaranteedExecutionFee": "0",
      "tradeID": "5",
      "units": "1"
@@ -112,11 +112,11 @@
     "units": "1"
    },
    {
-    "clientTradeID": "MOGO-4b39b8a8f23d2c35",
+    "clientTradeID": "MOGO-6df8cf503cf12d9a",
     "id": "6",
-    "price": "1.11757",
+    "price": "1.09750",
     "reason": "ON_FILL",
-    "time": "2026-11-09T13:56:25.954148863Z",
+    "time": "2026-11-03T10:00:00.000000000Z",
     "timeInForce": "GTC",
     "tradeID": "5",
     "triggerCondition": "DEFAULT",
@@ -128,10 +128,10 @@
     "instrument": "EUR_USD",
     "positionFill": "REDUCE_ONLY",
     "reason": "TRADE_CLOSE",
-    "time": "2026-11-09T14:36:06.024054227Z",
+    "time": "2026-11-03T10:40:00.000000000Z",
     "timeInForce": "FOK",
     "tradeClose": {
-     "clientTradeID": "MOGO-4b39b8a8f23d2c35",
+     "clientTradeID": "MOGO-6df8cf503cf12d9a",
      "tradeID": "5",
      "units": "ALL"
     },
@@ -145,11 +145,11 @@
     "commission": "0.0000",
     "financing": "0.0000",
     "fullPrice": {
-     "closeoutAsk": "1.11937",
-     "closeoutBid": "1.11902",
-     "time": "2026-11-09T14:36:05.270220040Z"
+     "closeoutAsk": "1.09930",
+     "closeoutBid": "1.09905",
+     "time": "2026-11-03T10:39:59.500000000Z"
     },
-    "fullVWAP": "1.11911",
+    "fullVWAP": "1.09910",
     "gainQuoteHomeConversionFactor": "1",
     "guaranteedExecutionFee": "0.0000",
     "guaranteedExecutionFeeHomeConversionCost": "0",
@@ -157,13 +157,13 @@
     "homeConversionCost": "0.00000000000000",
     "homeConversionFactors": {
      "gainBaseHome": {
-      "factor": "1.1079981"
+      "factor": "1.0990000"
      },
      "gainQuoteHome": {
       "factor": "1"
      },
      "lossBaseHome": {
-      "factor": "1.1303819"
+      "factor": "1.1190000"
      },
      "lossQuoteHome": {
       "factor": "1"
@@ -175,24 +175,24 @@
     "orderID": "7",
     "pl": "-0.0012",
     "plHomeConversionCost": "0.00000",
-    "price": "1.11911",
+    "price": "1.09910",
     "quoteGuaranteedExecutionFee": "0",
-    "quotePL": "-0.00121",
+    "quotePL": "-0.00120",
     "reason": "MARKET_ORDER_TRADE_CLOSE",
     "requestedUnits": "-1",
-    "time": "2026-11-09T14:36:06.024054227Z",
+    "time": "2026-11-03T10:40:00.000000000Z",
     "tradesClosed": [
      {
       "baseFinancing": "0.00000000000000",
       "baseFinancingHomeConversionCost": "0.00000000000000",
-      "clientTradeID": "MOGO-4b39b8a8f23d2c35",
+      "clientTradeID": "MOGO-6df8cf503cf12d9a",
       "financing": "0.0000",
       "guaranteedExecutionFee": "0.0000",
       "guaranteedExecutionFeeHomeConversionCost": "0",
       "halfSpreadCost": "0.0001",
       "homeConversionCost": "0.00000000000000",
       "plHomeConversionCost": "0.00000",
-      "price": "1.11911",
+      "price": "1.09910",
       "quoteGuaranteedExecutionFee": "0",
       "realizedPL": "-0.0012",
       "tradeID": "5",
@@ -207,7 +207,7 @@
     "id": "9",
     "orderID": "6",
     "reason": "LINKED_TRADE_CLOSED",
-    "time": "2026-11-09T14:36:06.024054227Z",
+    "time": "2026-11-03T10:40:00.000000000Z",
     "tradeCloseTransactionID": "8",
     "type": "ORDER_CANCEL"
    }
